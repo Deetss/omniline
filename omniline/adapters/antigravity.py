@@ -32,12 +32,46 @@ individually in a template ahead of time.
 import time
 from datetime import datetime
 
-from .. import config, render
+from .. import config, render, snapshot
 from ..pace import format_countdown
 from ..sources import clauth, edgentic, git
 from . import base
 
 DEFAULT_ORDER = ["account", "path", "model", "context", "quota", "edgentic", "vim"]
+
+
+def _resets_at_epoch(data, now):
+    if data.get("reset_in_seconds") is not None:
+        return float(now) + float(data["reset_in_seconds"])
+    if data.get("reset_time"):
+        try:
+            return datetime.fromisoformat(
+                data["reset_time"].replace("Z", "+00:00")
+            ).timestamp()
+        except Exception:
+            return None
+    return None
+
+
+def _normalize_quota(quota_obj, now=None):
+    now = time.time() if now is None else now
+    result = {}
+    for bucket_id, data in sorted(quota_obj.items()):
+        if not isinstance(data, dict) or data.get("remaining_fraction") is None:
+            continue
+        rem = float(data["remaining_fraction"])
+        used_pct = round((1.0 - rem) * 100.0, 2)
+        result[bucket_id] = {
+            "used_percentage": used_pct,
+            "remaining_fraction": rem,
+            "resets_at": _resets_at_epoch(data, now),
+            "reset_in_seconds": (
+                int(data["reset_in_seconds"])
+                if data.get("reset_in_seconds") is not None
+                else None
+            ),
+        }
+    return result
 
 
 def _mins_until_iso(reset_time):
@@ -120,6 +154,16 @@ def main():
         )
 
     quota_obj = payload.get("quota")
+    ctx_pct = context_obj.get("used_percentage") if isinstance(context_obj, dict) else None
+    norm_quota = _normalize_quota(quota_obj) if isinstance(quota_obj, dict) else {}
+    if norm_quota or ctx_pct is not None:
+        snapshot.record("antigravity", {
+            "account": account,
+            "model": model_name,
+            "context_used_pct": ctx_pct,
+            "quota": norm_quota,
+        })
+
     if isinstance(quota_obj, dict):
         segments["quota"] = _quota_segment(quota_obj)
 

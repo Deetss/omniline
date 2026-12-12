@@ -175,6 +175,14 @@ omniline/
                     template rendering. See "Customizing your statusline"
                     above. Degrades to built-in defaults on any missing
                     or malformed config -- never crashes a render.
+  snapshot.py       Atomic JSON usage snapshot for external tools (e.g. an
+                    Orca status bar plugin). claude_code/antigravity record
+                    their latest normalized rate-limit/quota payloads here;
+                    writes merge per harness, never clobber, and every
+                    failure is swallowed so a render never breaks. Path is
+                    $OMNILINE_SNAPSHOT_PATH (expanded) if set, else
+                    $XDG_STATE_HOME/omniline/usage.json (falling back to
+                    ~/.local/state).
   sources/          Reusable lookups: clauth account, git branch, edgentic
                     local-token log. Any adapter can call these.
   adapters/         One module per harness with a real custom-command hook.
@@ -206,6 +214,9 @@ tests/
   test_config.py    Exercises config loading and $name-token template
                     rendering, including the malformed-config and
                     empty-segment edge cases.
+  test_snapshot.py  Exercises the usage snapshot writer: path resolution,
+                    atomic per-harness merging, corrupt-file recovery, and
+                    end-to-end adapter runs that still render unchanged.
 ```
 
 ## Uninstall / restore
