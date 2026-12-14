@@ -21,7 +21,7 @@ style overrides label/warn_pct/danger_pct/width; five_hour/seven_day honor
 label only -- their coloring is burn-rate-aware (see pace.py), not a plain
 threshold, so warn_pct/danger_pct don't apply to them.
 """
-from .. import config, render
+from .. import config, render, snapshot
 from ..pace import (
     FIVE_HOUR_WINDOW_MIN,
     SEVEN_DAY_WINDOW_MIN,
@@ -59,6 +59,18 @@ def _rate_limit_segment(name, default_label, data, window, account, style):
         seg += f" {color}${effective:.0f}{render.DIM}/${weekly_price:.0f}{render.RESET}"
     seg += format_countdown(mins_left)
     return seg
+
+
+def _extract_rate_limits(rate_limits):
+    result = {}
+    for key in ("five_hour", "seven_day"):
+        val = rate_limits.get(key)
+        if isinstance(val, dict) and val.get("used_percentage") is not None:
+            result[key] = {
+                "used_percentage": float(val["used_percentage"]),
+                "resets_at": val.get("resets_at"),
+            }
+    return result
 
 
 def main():
@@ -113,6 +125,16 @@ def main():
         )
 
     rate_limits = payload.get("rate_limits")
+    ctx_pct = context_obj.get("used_percentage") if isinstance(context_obj, dict) else None
+    norm_limits = _extract_rate_limits(rate_limits) if isinstance(rate_limits, dict) else {}
+    if norm_limits or ctx_pct is not None:
+        snapshot.record("claude_code", {
+            "account": account,
+            "model": model_name,
+            "context_used_pct": ctx_pct,
+            "rate_limits": norm_limits,
+        })
+
     if isinstance(rate_limits, dict):
         segments["five_hour"] = _rate_limit_segment(
             "five_hour", "5h", rate_limits.get("five_hour"), FIVE_HOUR_WINDOW_MIN,
